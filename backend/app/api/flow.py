@@ -13,14 +13,8 @@ import aiohttp
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-try:
-    from aiohttp_socks import ProxyConnector
-except ImportError:
-    ProxyConnector = None
-
 from ..captcha.service import get_captcha_service
 from ..captcha.queue import job_queue, JobStatus
-from ..config import proxy_pool
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/flow", tags=["flow"])
@@ -149,7 +143,8 @@ class ReferenceImage(BaseModel):
 
 
 class ReferenceVideo(BaseModel):
-    base64: str
+    base64: str = ""
+    url: Optional[str] = None
     mimeType: str = "video/mp4"
 
 
@@ -397,14 +392,35 @@ def _headers(access_token: str) -> dict:
         "Content-Type": "text/plain;charset=UTF-8",
         "Origin": "https://labs.google",
         "Referer": "https://labs.google/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36 Edg/137.0.0.0",
-        "sec-ch-ua": '"Microsoft Edge";v="137", "Chromium";v="137", "Not/A)Brand";v="24"',
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36",
+        "sec-ch-ua": '"Google Chrome";v="149", "Chromium";v="149", "Not)A;Brand";v="24"',
         "sec-ch-ua-mobile": "?0",
         "sec-ch-ua-platform": '"Windows"',
         "sec-fetch-dest": "empty",
         "sec-fetch-mode": "cors",
         "sec-fetch-site": "cross-site",
     }
+
+
+async def _download_url(url: str, timeout_s: int = 120) -> bytes:
+    """Download file from URL. Used for referenceVideos[].url."""
+    async with aiohttp.ClientSession() as session:
+        async with session.get(url, timeout=aiohttp.ClientTimeout(total=timeout_s)) as resp:
+            if resp.status != 200:
+                raise HTTPException(400, detail={
+                    "success": False, "error": "DOWNLOAD_FAILED",
+                    "message": f"Không thể download từ URL: HTTP {resp.status}",
+                    "statusCode": 400,
+                })
+            data = await resp.read()
+            if len(data) < 1000:
+                raise HTTPException(400, detail={
+                    "success": False, "error": "DOWNLOAD_TOO_SMALL",
+                    "message": f"File download quá nhỏ ({len(data)} bytes). Kiểm tra URL.",
+                    "statusCode": 400,
+                })
+            logger.info(f"Downloaded {len(data)//1024}KB from {url[:80]}")
+            return data
 
 
 FLOW_MAX_RETRIES = 3
@@ -509,12 +525,6 @@ async def _flow_request(
         except Exception:
             pass
 
-    connector = None
-    proxy_entry = proxy_pool.next()
-    if proxy_entry and ProxyConnector:
-        connector = ProxyConnector.from_url(proxy_entry.url)
-        logger.debug(f"{tag} Using proxy: {proxy_entry.host}:{proxy_entry.port}")
-
     # Extract recaptcha token preview for correlation (first 30 chars)
     rcap_preview = ""
     session_id = ""
@@ -531,7 +541,7 @@ async def _flow_request(
 
     endpoint_short = url.split("/v1/")[-1][:60] if "/v1/" in url else url[-60:]
 
-    async with aiohttp.ClientSession(connector=connector) as session:
+    async with aiohttp.ClientSession() as session:
         for attempt in range(1, FLOW_MAX_RETRIES + 1):
             req_start = time.time()
             try:
@@ -556,8 +566,9 @@ async def _flow_request(
                         return await resp.json()
                     text = await resp.text()
                     reason, vi_msg, is_retryable = _parse_flow_error(text, resp.status)
+                    pid_info = f" project={project_id}" if project_id else ""
                     logger.error(
-                        f"{tag} ❌ {endpoint_short} {resp.status} [{reason}] {elapsed_ms}ms | "
+                        f"{tag} ❌ {endpoint_short} {resp.status} [{reason}] {elapsed_ms}ms |{pid_info} "
                         f"sid={session_id} batch={batch_id[:8]} rcap={rcap_preview}... | "
                         f"google_headers={google_headers} | "
                         f"body_preview={text[:400]}"
@@ -683,19 +694,15 @@ async def _upload_video(
     Returns {mediaServerId, workflowServerId, videoWidth, videoHeight}
     """
     tag = f"[{project_id[:8]}]"
-    connector = None
-    proxy_entry = proxy_pool.next()
-    if proxy_entry and ProxyConnector:
-        connector = ProxyConnector.from_url(proxy_entry.url)
 
     common_headers = {
         "Authorization": f"Bearer {access_token}",
         "Origin": "https://labs.google",
         "Referer": "https://labs.google/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36",
     }
 
-    async with aiohttp.ClientSession(connector=connector) as session:
+    async with aiohttp.ClientSession() as session:
         # Step 1: Initiate resumable upload
         init_url = f"{UPLOAD_VIDEO_BASE}/{project_id}?upload_protocol=resumable"
         init_headers = {
@@ -1086,18 +1093,27 @@ async def generate_video(req: VideoGenerateRequest):
         vid_upload_tasks = []
         if has_videos:
             vid = req.referenceVideos[0]
-            try:
-                vid_bytes = base64.b64decode(vid.base64)
-            except Exception as e:
+            if vid.url:
+                vid_bytes = await _download_url(vid.url)
+            elif vid.base64:
+                try:
+                    vid_bytes = base64.b64decode(vid.base64)
+                except Exception as e:
+                    raise HTTPException(400, detail={
+                        "success": False, "error": "INVALID_VIDEO_BASE64",
+                        "message": f"Không thể decode base64 video: {e}",
+                        "statusCode": 400,
+                    })
+            else:
                 raise HTTPException(400, detail={
-                    "success": False, "error": "INVALID_VIDEO_BASE64",
-                    "message": f"Không thể decode base64 video: {e}",
+                    "success": False, "error": "MISSING_VIDEO_DATA",
+                    "message": "referenceVideos cần có base64 hoặc url.",
                     "statusCode": 400,
                 })
             if len(vid_bytes) < 1000:
                 raise HTTPException(400, detail={
                     "success": False, "error": "VIDEO_TOO_SMALL",
-                    "message": f"Video quá nhỏ ({len(vid_bytes)} bytes). Kiểm tra lại base64 data.",
+                    "message": f"Video quá nhỏ ({len(vid_bytes)} bytes). Kiểm tra lại data.",
                     "statusCode": 400,
                 })
             vid_upload_tasks.append(
@@ -1195,8 +1211,7 @@ async def generate_video(req: VideoGenerateRequest):
         },
         "requests": [req_item],
     }
-    if not is_edit:
-        body["useV2ModelConfig"] = True
+    body["useV2ModelConfig"] = True
 
     result = await _flow_request("POST", endpoint, token, body, project_id=project_id)
 

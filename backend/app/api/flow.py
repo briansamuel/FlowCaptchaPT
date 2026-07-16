@@ -1211,7 +1211,8 @@ async def generate_video(req: VideoGenerateRequest):
         },
         "requests": [req_item],
     }
-    body["useV2ModelConfig"] = True
+    if not is_edit:
+        body["useV2ModelConfig"] = True
 
     result = await _flow_request("POST", endpoint, token, body, project_id=project_id)
 

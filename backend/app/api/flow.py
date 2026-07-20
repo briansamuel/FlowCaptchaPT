@@ -182,8 +182,10 @@ class VideoEditRequest(BaseModel):
     aspectRatio: str = "VIDEO_ASPECT_RATIO_LANDSCAPE"
     videoModelKey: str = "abra_edit"
     seed: Optional[int] = None
-    # Source video to edit
-    videoMediaId: str
+    # Source video: mediaId (pre-uploaded) OR url (server downloads+uploads)
+    videoMediaId: str = ""
+    videoUrl: Optional[str] = None
+    videoMimeType: str = "video/mp4"
     startFrameIndex: int = 0
     endFrameIndex: int = 240
     # Reference images (optional, 1-3)
@@ -1453,10 +1455,32 @@ async def generate_video_v2(req: VideoGenerateRequest):
 
 @router.post("/videos/edit")
 async def edit_video(req: VideoEditRequest):
-    """Deprecated: use /videos/generate with video in referenceImages instead.
-    Kept for backward compatibility — accepts pre-uploaded videoMediaId.
+    """Edit Video endpoint — accepts videoUrl OR videoMediaId.
+
+    When videoUrl is provided, server downloads the video, uploads to Google,
+    then calls Edit Video. Client only needs one request.
     """
     project_id, token = _pick_session(req.projectId, req.accessToken)
+
+    # Resolve video mediaId: download+upload if URL, or use pre-uploaded ID
+    if req.videoUrl:
+        vid_bytes = await _download_url(req.videoUrl)
+        upload_result = await _upload_video(token, project_id, vid_bytes, req.videoMimeType)
+        video_media_id = upload_result.get("mediaId") or upload_result.get("mediaServerId")
+        if not video_media_id:
+            raise HTTPException(500, detail={
+                "success": False, "error": "VIDEO_UPLOAD_NO_ID",
+                "message": "Upload video thành công nhưng không nhận được mediaId.",
+                "statusCode": 500,
+            })
+    elif req.videoMediaId:
+        video_media_id = req.videoMediaId
+    else:
+        raise HTTPException(400, detail={
+            "success": False, "error": "MISSING_VIDEO",
+            "message": "Cần có videoUrl hoặc videoMediaId.",
+            "statusCode": 400,
+        })
 
     ref_media_ids: list = []
     if req.referenceImages:
@@ -1474,21 +1498,22 @@ async def edit_video(req: VideoEditRequest):
     req_item: dict = {
         "aspectRatio": req.aspectRatio,
         "metadata": {},
-        "referenceImages": [
-            {"mediaId": mid, "imageUsageType": "IMAGE_USAGE_TYPE_ASSET"}
-            for mid in ref_media_ids
-        ],
         "seed": seed,
         "textInput": {
             "structuredPrompt": {"parts": [{"text": req.promptText}]},
         },
         "videoInput": {
-            "mediaId": req.videoMediaId,
+            "mediaId": video_media_id,
             "startFrameIndex": req.startFrameIndex,
             "endFrameIndex": req.endFrameIndex,
         },
         "videoModelKey": req.videoModelKey,
     }
+    if ref_media_ids:
+        req_item["referenceImages"] = [
+            {"mediaId": mid, "imageUsageType": "IMAGE_USAGE_TYPE_ASSET"}
+            for mid in ref_media_ids
+        ]
     if req.referenceAudio:
         req_item["referenceAudio"] = [{"mediaId": req.referenceAudio}]
 

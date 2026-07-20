@@ -194,7 +194,8 @@ class VideoEditRequest(BaseModel):
 class VideoUploadRequest(BaseModel):
     accessToken: str = ""
     projectId: str = "auto"
-    videoBase64: str
+    videoBase64: str = ""
+    url: Optional[str] = None
     mimeType: str = "video/mp4"
     fileName: Optional[str] = None
 
@@ -1029,11 +1030,21 @@ async def upload_video(req: VideoUploadRequest):
     Returns mediaServerId to use as videoMediaId in /videos/edit.
     """
     project_id, token = _pick_session(req.projectId, req.accessToken)
-    video_bytes = base64.b64decode(req.videoBase64)
+    if req.url:
+        video_bytes = await _download_url(req.url)
+    elif req.videoBase64:
+        video_bytes = base64.b64decode(req.videoBase64)
+    else:
+        raise HTTPException(400, detail={
+            "success": False, "error": "MISSING_VIDEO_DATA",
+            "message": "Cần có videoBase64 hoặc url.",
+            "statusCode": 400,
+        })
     result = await _upload_video(token, project_id, video_bytes, req.mimeType)
+    media_id = result.get("mediaId") or result.get("mediaServerId")
     return {
         "success": True,
-        "mediaServerId": result.get("mediaServerId"),
+        "mediaServerId": media_id,
         "workflowServerId": result.get("workflowServerId"),
         "videoWidth": result.get("videoWidth"),
         "videoHeight": result.get("videoHeight"),

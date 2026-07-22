@@ -406,9 +406,10 @@ def _headers(access_token: str) -> dict:
     }
 
 
-async def _download_url(url: str, timeout_s: int = 120) -> bytes:
-    """Download file from URL. Used for referenceVideos[].url."""
-    async with aiohttp.ClientSession() as session:
+async def _download_url(url: str, timeout_s: int = 120, min_size: int = 0) -> bytes:
+    """Download file from URL. Used for referenceVideos/referenceImages URL."""
+    connector = aiohttp.TCPConnector(ssl=False)
+    async with aiohttp.ClientSession(connector=connector) as session:
         async with session.get(url, timeout=aiohttp.ClientTimeout(total=timeout_s)) as resp:
             if resp.status != 200:
                 raise HTTPException(400, detail={
@@ -417,7 +418,7 @@ async def _download_url(url: str, timeout_s: int = 120) -> bytes:
                     "statusCode": 400,
                 })
             data = await resp.read()
-            if len(data) < 1000:
+            if min_size and len(data) < min_size:
                 raise HTTPException(400, detail={
                     "success": False, "error": "DOWNLOAD_TOO_SMALL",
                     "message": f"File download quá nhỏ ({len(data)} bytes). Kiểm tra URL.",

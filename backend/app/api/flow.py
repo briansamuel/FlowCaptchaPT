@@ -137,7 +137,8 @@ class ImageUpscaleRequest(BaseModel):
 
 
 class ReferenceImage(BaseModel):
-    base64: str
+    base64: str = ""
+    url: Optional[str] = None
     mimeType: str = "image/jpeg"
     aspectRatio: str = "IMAGE_ASPECT_RATIO_LANDSCAPE"
 
@@ -1099,8 +1100,22 @@ async def generate_video(req: VideoGenerateRequest):
     video_media_id: Optional[str] = None
 
     if has_refs:
+        async def _resolve_and_upload_image(ref):
+            if ref.url:
+                img_bytes = await _download_url(ref.url)
+                img_b64 = base64.b64encode(img_bytes).decode()
+            elif ref.base64:
+                img_b64 = ref.base64
+            else:
+                raise HTTPException(400, detail={
+                    "success": False, "error": "MISSING_IMAGE_DATA",
+                    "message": "referenceImages cần có base64 hoặc url.",
+                    "statusCode": 400,
+                })
+            return await _upload_reference_image(token, project_id, img_b64, ref.mimeType)
+
         img_upload_tasks = [
-            _upload_reference_image(token, project_id, ref.base64, ref.mimeType)
+            _resolve_and_upload_image(ref)
             for ref in (req.referenceImages or [])
         ]
         vid_upload_tasks = []
@@ -1484,8 +1499,22 @@ async def edit_video(req: VideoEditRequest):
 
     ref_media_ids: list = []
     if req.referenceImages:
+        async def _resolve_and_upload_edit_image(ref):
+            if ref.url:
+                img_bytes = await _download_url(ref.url)
+                img_b64 = base64.b64encode(img_bytes).decode()
+            elif ref.base64:
+                img_b64 = ref.base64
+            else:
+                raise HTTPException(400, detail={
+                    "success": False, "error": "MISSING_IMAGE_DATA",
+                    "message": "referenceImages cần có base64 hoặc url.",
+                    "statusCode": 400,
+                })
+            return await _upload_user_image(token, img_b64, ref.aspectRatio, ref.mimeType)
+
         upload_tasks = [
-            _upload_user_image(token, ref.base64, ref.aspectRatio, ref.mimeType)
+            _resolve_and_upload_edit_image(ref)
             for ref in req.referenceImages
         ]
         ref_media_ids = list(await asyncio.gather(*upload_tasks))

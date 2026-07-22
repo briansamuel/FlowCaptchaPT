@@ -1068,23 +1068,13 @@ async def generate_video(req: VideoGenerateRequest):
     has_images = bool(req.referenceImages)
     has_videos = bool(req.referenceVideos)
     has_refs = has_images or has_videos
-    is_edit = has_videos
+    is_edit = has_videos and req.videoModelKey in OMNI_MODELS
+    is_r2v_motion = has_videos and not is_edit
 
     if not req.promptText.strip():
         raise HTTPException(400, detail={
             "success": False, "error": "INVALID_PROMPT",
             "message": "promptText không được để trống", "statusCode": 400,
-        })
-
-    if has_videos and req.videoModelKey not in OMNI_MODELS:
-        raise HTTPException(400, detail={
-            "success": False, "error": "MODEL_NOT_SUPPORTED",
-            "message": (
-                f"referenceVideos chỉ hỗ trợ Omni models: {', '.join(OMNI_MODELS)}. "
-                f"Model hiện tại '{req.videoModelKey}' không hỗ trợ edit video. "
-                f"Đổi videoModelKey sang 'abra_edit' hoặc bỏ referenceVideos."
-            ),
-            "statusCode": 400,
         })
     if has_videos and len(req.referenceVideos) > 1:
         raise HTTPException(400, detail={
@@ -1214,11 +1204,14 @@ async def generate_video(req: VideoGenerateRequest):
         if req.referenceAudio:
             req_item["referenceAudio"] = [{"mediaId": req.referenceAudio}]
         endpoint = f"{FLOW_API_BASE}/video:batchAsyncGenerateVideoEditVideo"
-    elif has_refs:
+    elif is_r2v_motion or has_refs:
+        all_media_ids = list(ref_image_media_ids)
         req_item["referenceImages"] = [
             {"mediaId": mid, "imageUsageType": "IMAGE_USAGE_TYPE_ASSET"}
-            for mid in ref_image_media_ids
+            for mid in all_media_ids
         ]
+        if video_media_id:
+            req_item["referenceVideo"] = {"mediaId": video_media_id}
         if req.referenceAudio:
             req_item["referenceAudio"] = [{"mediaId": req.referenceAudio}]
         endpoint = f"{FLOW_API_BASE}/video:batchAsyncGenerateVideoReferenceImages"

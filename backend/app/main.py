@@ -13,12 +13,13 @@ from .version import APP_VERSION
 
 _start_time = time.time()
 from .database import init_db
-from .models import ProxySetting  # noqa: F401 — register model before create_all
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
+from .logsetup import add_file_handler
+add_file_handler(settings.log_file)
 logger = logging.getLogger(__name__)
 
 
@@ -31,31 +32,55 @@ async def lifespan(app: FastAPI):
     logger.info(f"Headless: {settings.headless}")
     logger.info(f"Max concurrent: {settings.max_concurrent}")
 
-    # Start clear data scheduler
-    from .captcha.clear_data import start_clear_data_scheduler, stop_clear_data_scheduler
-    from .captcha.profile_manager import get_profile_manager
-
-    def _get_clear_data_info():
-        """Collect all profile dirs and CDP ports from the profile manager."""
-        pm = get_profile_manager()
-        profile_dirs = []
-        cdp_ports = []
-        for svc in pm._services:
-            profile_dirs.append(svc.profile_dir)
-            port = svc._cdp_port or getattr(svc, '_cdp_port_override', None)
-            if port:
-                cdp_ports.append(port)
-        return {"profile_dirs": profile_dirs, "cdp_ports": cdp_ports}
-
-    if settings.clear_data_interval > 0:
-        start_clear_data_scheduler(settings.clear_data_interval, _get_clear_data_info)
-        logger.info(f"Clear data scheduler: every {settings.clear_data_interval} minutes")
+    # Relay proxy bat ngay luc khoi dong: Chrome con song tu lan chay truoc dang tro vao
+    # relay, relay chua chay thi Chrome mat mang. Loi chi log - Chrome moi se khong duoc bat.
+    from .captcha.proxy import configure_proxy
+    proxy_mgr = configure_proxy(settings.proxy, settings.proxy_api_url,
+                                settings.proxy_type, settings.proxy_relay_port,
+                                health_interval_s=settings.proxy_health_interval_s,
+                                health_fails=settings.proxy_health_fails,
+                                health_slow_s=settings.proxy_health_slow_s)
+    if proxy_mgr:
+        import asyncio
+        try:
+            await asyncio.get_running_loop().run_in_executor(None, proxy_mgr.ensure_started)
+        except Exception as e:
+            logger.error(f"Proxy: khong khoi dong duoc relay: {e}")
     else:
-        logger.info(f"Clear data scheduler: DISABLED (FC_CLEAR_DATA_INTERVAL={settings.clear_data_interval})")
+        logger.info("Proxy: none")
+
+    # Start clear data scheduler.
+    # Duong V3 mint token bang PristineMinter, khong qua profile_manager, nen lay
+    # CDP port tu minter — lay tu profile_manager se ra sai port va clear nham browser.
+    from .captcha.clear_data import start_clear_data_scheduler, stop_clear_data_scheduler
+
+    def _clear_info():
+        from .captcha.pristine import get_pristine_minter
+        return {
+            "profile_dirs": [str(settings.chrome_profile_path)],
+            "cdp_ports": [get_pristine_minter().cdp_port],
+        }
+
+    start_clear_data_scheduler(settings.clear_data_interval, _clear_info)
+    logger.info(
+        f"Clear data scheduler: every {settings.clear_data_interval} min "
+        f"(profile={settings.chrome_profile_path.name})"
+    )
+
+    # Pool token mint san: bat ngay de nap truoc request dau tien.
+    from .captcha import remote as _remote
+    from .captcha.local_pool import get_local_pool, stop_local_pool
+    if settings.mint_pool_size > 0 and _remote.enabled():
+        logger.warning("Mint pool: bo qua vi dang dung mint service (FC_MINT_SERVICE_URL)")
+    elif get_local_pool() is None:
+        logger.info("Mint pool: tat (moi request tu mint)")
 
     yield
 
+    await stop_local_pool()
     stop_clear_data_scheduler()
+    from .captcha import remote
+    await remote.close()
     from .captcha.service import get_captcha_service
     svc = get_captcha_service()
     await svc.close()
@@ -84,6 +109,9 @@ from .api.settings_api import router as settings_router
 from .api.dashboard import router as dashboard_router
 from .api.logs import router as logs_router
 from .api.flow import router as flow_router
+from .api.flow_v3 import router as flow_v3_router
+from .api.vids import router as vids_router
+from .api.flow_v3_tasks import router as flow_v3_tasks_router
 
 app.include_router(captcha_router)
 app.include_router(keys_router)
@@ -91,6 +119,9 @@ app.include_router(settings_router)
 app.include_router(dashboard_router)
 app.include_router(logs_router)
 app.include_router(flow_router)
+app.include_router(flow_v3_router)
+app.include_router(vids_router)
+app.include_router(flow_v3_tasks_router)
 
 
 @app.get("/api/health")

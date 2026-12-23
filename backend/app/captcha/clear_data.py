@@ -151,6 +151,15 @@ def _clear_cache_dirs(profile_dir: str):
         logger.info(f"[ClearData] ✓ Cleared {cleared} cache directories")
 
 
+def _port_alive(port: int) -> bool:
+    """Chrome dang nghe cong CDP nay?"""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=2):
+            return True
+    except OSError:
+        return False
+
+
 async def clear_browsing_data_cdp(port: int) -> bool:
     """Clear browsing data by opening chrome://settings/clearBrowserData and clicking 'Delete data'.
     This is the same as manually clearing from Chrome's UI - most thorough method.
@@ -342,7 +351,14 @@ async def clear_all_data(profile_dirs: List[str], cdp_ports: List[int]):
                 logger.error(f"[ClearData] ✗ CDP clear error (port={port}): {e}")
 
     # Step 2: File system clear (instant, never blocks)
-    for profile_dir in profile_dirs:
+    # Chi xoa file khi Chrome cua profile da tat: xoa IndexedDB/Service Worker/GPUCache duoi chan
+    # Chrome dang chay lam tab Flow treo -> RendererHungError -> restart Chrome moi phut.
+    paired = len(profile_dirs) == len(cdp_ports)
+    for i, profile_dir in enumerate(profile_dirs):
+        ports = [cdp_ports[i]] if paired else cdp_ports
+        if any(p and _port_alive(p) for p in ports):
+            logger.info(f"[ClearData] ⏭ Chrome dang chay (port={ports}), bo qua xoa file: {profile_dir}")
+            continue
         logger.info(f"[ClearData] Clearing files for profile: {profile_dir}")
         _clear_history_files(profile_dir)
         _clear_cache_dirs(profile_dir)

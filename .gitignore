@@ -10,6 +10,12 @@ backend/data/
 backend/data-docker/
 backend/chrome-profile/
 backend/chrome-profile-docker/
+# Browser profiles hold Google session cookies — never commit
+backend/chrome-profile-*/
+backend/edge-profile-*/
+backend/mint-profile-*/
+backend/mint-chrome-*/
+backend/chrome-stderr.log
 
 # Test files
 backend/test_*.py
@@ -35,3 +41,24 @@ backend/$null
 # Misc
 import-cookies.json
 *.log
+
+# Desktop app (Electron) + backend build
+desktop/node_modules/
+desktop/out/
+desktop/release/
+backend/dist/
+backend/build/
+.superpowers/
+
+# Release output, backups, captures — never commit (may hold cookies/tokens)
+desktop/release-*/
+desktop/build-*.log
+*.bak
+cookies*.json
+captured_*.json
+flow_*_last_response.json
+flow_image_capture.json
+flow_home_debug.html
+flow_api_output/
+v3_test_output/
+.playwright-mcp/

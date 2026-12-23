@@ -1,0 +1,33 @@
+appId: top.autosdvn.flowcaptcha-manager
+productName: FlowCaptcha Manager
+copyright: Copyright © 2026 dinhvanvu94
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - package.json
+extraResources:
+  - from: ../backend/dist/flowcaptcha-backend
+    to: backend
+  - from: vendor/cloudflared.exe
+    to: cloudflared/cloudflared.exe
+  - from: build/icon.png
+    to: icon.png
+asar: true
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  artifactName: ${productName} Setup ${version}.${ext}
+portable:
+  artifactName: ${productName} ${version} Portable.${ext}

@@ -108,6 +108,15 @@ X-Api-Key: fc_your_key
 | FC_DEFAULT_COOLDOWN | 10 | Seconds between successful requests |
 | FC_DEFAULT_COOLDOWN_FAIL | 120 | Seconds after failed request |
 | FC_DEFAULT_WAIT_DELAY | 15 | Seconds to wait before extracting token |
+| FC_MINT_SERVICE_URL | (empty) | Mint reCAPTCHA via the shared mint service (e.g. `http://127.0.0.1:8950`) instead of a local browser |
+| FC_MINT_SERVICE_KEY | (empty) | `X-Mint-Key` header for the mint service, if it sets `FM_API_KEY` |
+
+### Shared mint service (`app.mint_service`)
+
+One service with 1–2 logged-in Google Chrome profiles + a pre-minted token pool serves
+all API instances (`start-all.bat` starts it on `127.0.0.1:8950`). Login once per profile
+while the service is stopped: `venv\Scripts\python.exe -m app.mint_service.login 1`.
+Details: [docs/FLOW_API_V3.md §1.1c](docs/FLOW_API_V3.md#11c-mint-service-dùng-chung-backendappmint_service).
 
 ## Architecture
 
@@ -145,3 +154,4 @@ Note: Non-headless mode requires X11/display server. For VPS without display, us
 apt install xvfb
 xvfb-run python -m uvicorn app.main:app --port 8899
 ```
+cloudflared tunnel --config e:\DockerContainer\Python\FlowCaptchaPT\cloudflared.yml run:

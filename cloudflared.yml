@@ -1,7 +1,23 @@
 tunnel: 8a5ed565-e838-45d6-a98f-68015d64d8db
 credentials-file: C:\Users\Brian\.cloudflared\8a5ed565-e838-45d6-a98f-68015d64d8db.json
+protocol: http2
+edge-ip-version: "4"
+
+originRequest:
+  connectTimeout: 30s
+  tlsTimeout: 15s
+  tcpKeepAlive: 30s
+  noHappyEyeballs: false
+  keepAliveConnections: 100
+  keepAliveTimeout: 90s
 
 ingress:
-  - hostname: captcha.autosdvn.top
-    service: http://localhost:8900
+  - hostname: captcha07.autosdvn.top
+    service: http://localhost:8915
+  - hostname: captcha08.autosdvn.top
+    service: http://localhost:8906
+  - hostname: captcha09.autosdvn.top
+    service: http://localhost:8907
+  - hostname: captcha10.autosdvn.top
+    service: http://localhost:8908
   - service: http_status:404

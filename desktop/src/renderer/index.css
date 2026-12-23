@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root { color-scheme: dark; }
+  html, body, #root { height: 100%; }
+  body { @apply bg-slate-950 font-sans text-slate-100 antialiased; }
+  code { @apply rounded bg-slate-800/70 px-1 py-0.5 font-mono text-[0.85em] text-slate-200; }
+  ::selection { @apply bg-cyan-400/30; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { @apply rounded-full bg-slate-700/70; border: 2px solid transparent; background-clip: content-box; }
+  ::-webkit-scrollbar-thumb:hover { @apply bg-slate-600; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+  }
+}
+
+@layer components {
+  .focus-ring { @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950; }
+
+  .btn { @apply focus-ring inline-flex h-9 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 text-sm font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply btn bg-cyan-400 text-slate-950 hover:bg-cyan-300 disabled:hover:bg-cyan-400; }
+  .btn-success { @apply btn bg-emerald-500 text-emerald-950 hover:bg-emerald-400 disabled:hover:bg-emerald-500; }
+  .btn-danger { @apply btn bg-rose-600 text-white hover:bg-rose-500 disabled:hover:bg-rose-600; }
+  .btn-ghost { @apply btn border border-slate-700/80 bg-slate-800/40 text-slate-200 hover:border-slate-600 hover:bg-slate-800 disabled:hover:bg-slate-800/40; }
+  .btn-sm { @apply h-8 rounded-md px-2.5 text-[13px]; }
+  .btn-icon { @apply focus-ring inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-400 transition-colors duration-150 hover:bg-slate-800 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-slate-400; }
+
+  .input { @apply h-9 w-full rounded-lg border border-slate-700/80 bg-slate-950/60 px-3 text-sm text-slate-100 transition-colors duration-150 placeholder:text-slate-500 hover:border-slate-600 focus:border-cyan-400/70 focus:outline-none focus:ring-2 focus:ring-cyan-400/20; }
+  .card { @apply rounded-xl border border-slate-800/80 bg-slate-900/50; }
+  .label { @apply mb-1.5 block text-[13px] font-medium text-slate-300; }
+  .chip { @apply inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-700/70 bg-slate-800/60 px-1.5 py-0.5 text-xs text-slate-300; }
+  .code-block { @apply overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-300; }
+}

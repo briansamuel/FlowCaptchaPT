@@ -21,10 +21,6 @@ from .service import CaptchaService, CaptchaResult
 
 logger = logging.getLogger(__name__)
 
-# CDP port range for multiple Chrome instances
-BASE_CDP_PORT = 19284
-
-
 class ProfileManager:
     """Orchestrates multiple CaptchaService instances for fingerprint diversification."""
 
@@ -39,6 +35,7 @@ class ProfileManager:
         cooldown: int = 0,
         cooldown_fail: int = 120,
         wait_delay: int = 10,
+        base_cdp_port: int = 19284,
     ):
         self.strategy = strategy  # "single", "rotation", "ephemeral"
         self.base_profile_dir = Path(base_profile_dir)
@@ -49,6 +46,7 @@ class ProfileManager:
         self._cooldown = cooldown
         self._cooldown_fail = cooldown_fail
         self._wait_delay = wait_delay
+        self._base_cdp_port = base_cdp_port
 
         # Rotation state
         self._services: list[CaptchaService] = []
@@ -74,7 +72,7 @@ class ProfileManager:
 
     def _init_single(self):
         """Single profile - original behavior."""
-        svc = self._create_service(str(self.base_profile_dir), BASE_CDP_PORT)
+        svc = self._create_service(str(self.base_profile_dir), self._base_cdp_port)
         self._services = [svc]
         self._rotation_cycle = itertools.cycle(self._services)
         logger.info("Profile strategy: SINGLE")
@@ -85,14 +83,14 @@ class ProfileManager:
         for i in range(self.rotation_count):
             profile_dir = self.base_profile_dir.parent / f"chrome-profile-{i}"
             profile_dir.mkdir(parents=True, exist_ok=True)
-            port = BASE_CDP_PORT + i
+            port = self._base_cdp_port + i
             svc = self._create_service(str(profile_dir), port)
             self._services.append(svc)
 
         self._rotation_cycle = itertools.cycle(self._services)
         logger.info(
             f"Profile strategy: ROTATION ({self.rotation_count} profiles, "
-            f"ports {BASE_CDP_PORT}-{BASE_CDP_PORT + self.rotation_count - 1})"
+            f"ports {self._base_cdp_port}-{self._base_cdp_port + self.rotation_count - 1})"
         )
 
     def _init_ephemeral(self):
@@ -104,7 +102,7 @@ class ProfileManager:
         # Single shared Chrome instance for ephemeral mode
         profile_dir = self.base_profile_dir.parent / "chrome-profile-ephemeral"
         profile_dir.mkdir(parents=True, exist_ok=True)
-        svc = self._create_service(str(profile_dir), BASE_CDP_PORT)
+        svc = self._create_service(str(profile_dir), self._base_cdp_port)
         self._services = [svc]
         logger.info(f"Profile strategy: EPHEMERAL (max {max_ephemeral} concurrent, single Chrome)")
 
@@ -372,5 +370,6 @@ def get_profile_manager() -> ProfileManager:
             cooldown=settings.default_cooldown,
             cooldown_fail=settings.default_cooldown_fail,
             wait_delay=settings.default_wait_delay,
+            base_cdp_port=settings.base_cdp_port,
         )
     return _manager_instance

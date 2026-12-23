@@ -1,23 +1,12 @@
 """Runtime settings endpoints."""
 from fastapi import APIRouter
 from pydantic import BaseModel
-from typing import Optional, List
-from sqlalchemy import delete
+from typing import Optional
 
 from ..captcha.service import get_captcha_service
-from ..config import settings, proxy_pool, ProxyEntry
-from ..database import AsyncSessionLocal
-from ..models import ProxySetting
+from ..config import settings
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
-
-
-class ProxyItem(BaseModel):
-    host: str
-    port: int
-    user: str = ""
-    password: str = ""
-    type: str = "socks5"
 
 
 class SettingsResponse(BaseModel):
@@ -26,10 +15,11 @@ class SettingsResponse(BaseModel):
     cooldown: int
     cooldown_fail: int
     wait_delay: int
-    proxy_enabled: bool
-    proxies: List[ProxyItem]
     profile_strategy: str = "single"
     rotation_profile_count: int = 1
+    key_retry_count: int = 0
+    key_retry_delay_s: float = 5
+    key_retry_premint: bool = True
 
 
 class UpdateSettings(BaseModel):
@@ -38,8 +28,9 @@ class UpdateSettings(BaseModel):
     cooldown: Optional[int] = None
     cooldown_fail: Optional[int] = None
     wait_delay: Optional[int] = None
-    proxy_enabled: Optional[bool] = None
-    proxies: Optional[List[ProxyItem]] = None
+    key_retry_count: Optional[int] = None
+    key_retry_delay_s: Optional[float] = None
+    key_retry_premint: Optional[bool] = None
 
 
 def _build_response(svc) -> SettingsResponse:
@@ -49,13 +40,11 @@ def _build_response(svc) -> SettingsResponse:
         cooldown=svc.cooldown,
         cooldown_fail=svc.cooldown_fail,
         wait_delay=svc.wait_delay,
-        proxy_enabled=proxy_pool.enabled,
-        proxies=[
-            ProxyItem(host=p.host, port=p.port, user=p.user, password=p.password, type=p.proxy_type)
-            for p in proxy_pool.proxies
-        ],
         profile_strategy=settings.profile_strategy,
         rotation_profile_count=settings.rotation_profile_count,
+        key_retry_count=settings.key_retry_count,
+        key_retry_delay_s=settings.key_retry_delay_s,
+        key_retry_premint=settings.key_retry_premint,
     )
 
 
@@ -80,31 +69,14 @@ async def update_settings(req: UpdateSettings):
         svc.cooldown_fail = max(0, min(req.cooldown_fail, 600))
     if req.wait_delay is not None:
         svc.wait_delay = max(0, min(req.wait_delay, 60))
-    if req.proxy_enabled is not None:
-        proxy_pool.enabled = req.proxy_enabled
-    if req.proxies is not None:
-        entries = [
-            ProxyEntry(host=p.host, port=p.port, user=p.user, password=p.password, proxy_type=p.type)
-            for p in req.proxies
-        ]
-        proxy_pool.set_proxies(entries)
-
-    if req.proxies is not None or req.proxy_enabled is not None:
-        await _save_proxies_to_db()
+    if req.key_retry_count is not None:
+        settings.key_retry_count = max(0, min(req.key_retry_count, 200))
+    if req.key_retry_delay_s is not None:
+        settings.key_retry_delay_s = max(0.0, min(req.key_retry_delay_s, 60.0))
+    if req.key_retry_premint is not None:
+        settings.key_retry_premint = req.key_retry_premint
 
     return _build_response(svc)
-
-
-async def _save_proxies_to_db():
-    async with AsyncSessionLocal() as session:
-        async with session.begin():
-            await session.execute(delete(ProxySetting))
-            for i, p in enumerate(proxy_pool.proxies):
-                session.add(ProxySetting(
-                    host=p.host, port=p.port, user=p.user,
-                    password=p.password, proxy_type=p.proxy_type,
-                    enabled=proxy_pool.enabled, position=i,
-                ))
 
 
 @router.get("/profile-info")

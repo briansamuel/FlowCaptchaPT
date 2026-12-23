@@ -104,6 +104,18 @@ class RawCDPClient:
                 break
         raise TimeoutError(f"Timeout waiting for {method}")
 
+    @property
+    def alive(self) -> bool:
+        """Websocket con dung duoc khong.
+
+        Browser restart / dong tab lam websocket chet, nhung object client van
+        con -> phai kiem tra truoc khi tai su dung, neu khong moi lan send deu
+        bao "Cannot write to closing transport" vinh vien.
+        """
+        return (self._ws is not None and not self._ws.closed
+                and self._session is not None and not self._session.closed
+                and self._reader_task is not None and not self._reader_task.done())
+
     async def close(self):
         """Disconnect cleanly."""
         if self._reader_task:
